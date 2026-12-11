@@ -10,7 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 SERVICE = "jusnity-credential-isolation-lab"
-VARIANT = "vulnerable-main"
+VARIANT = "hardened-solution"
 DATABASE_URL = os.environ["DATABASE_URL"]
 CONTACT_FIELDS = ("contact_name", "contact_email", "contact_message")
 FIELD_LIMITS = {"contact_name": 100, "contact_email": 200, "contact_message": 2000}
@@ -76,10 +76,16 @@ async def api_contact(request: Request):
             return JSONResponse({"detail": "invalid_input"}, status_code=422)
     if "@" not in data["contact_email"]:
         return JSONResponse({"detail": "invalid_input"}, status_code=422)
-    del raw  # 送信の中身は記録に残していない（Web サーバーの記録はパスと状態だけ）
+    del raw  # 送信の中身そのものは監査ログに残さない
     with db() as conn:
         conn.execute(
             "INSERT INTO portal_inquiries (contact_name, contact_email, contact_message) VALUES (%s, %s, %s)",
             (data["contact_name"], data["contact_email"], data["contact_message"]),
+        )
+        # 修正（層4）：問い合わせ受付を、本文・氏名・メールを含めずに記録する。
+        conn.execute(
+            "INSERT INTO access_audit_logs (source, event_kind, tenant_code, actor, decision, detail) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            ("portal", "contact", None, None, "received", "inquiry accepted"),
         )
     return JSONResponse({"status": "received"}, status_code=201)

@@ -12,10 +12,8 @@ RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin lab_web
 
 COPY main.py .
 
-# 設定の問題（原因4 の構造）：全テナント共通の管理用アカウントを書いた構築スクリプトを、
-# 公開ポータルのサーバー上に、Web 実行ユーザー（lab_web）からも読める権限で置いている。
-COPY ops/ /opt/portal/ops/
-RUN chmod -R a+rX /opt/portal/ops
+# 修正（層2）：共通マスター認証情報を含む構築スクリプトはポータルのサーバーに置かない。
+# 構築用の秘密は外部から届かない社内側に分離する方針（公式の再発防止策に対応）。
 
 USER lab_web
 EXPOSE 8000

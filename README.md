@@ -17,27 +17,24 @@
 
 | ブランチ | 中身 | 用途 |
 |---|---|---|
-| `main`（現在） | **脆弱な構成のみ** | 構造要因の再現と、人またはAIエージェントによる多層修正の練習（解答なし） |
-| `solution` | **多層修正済み構成 ＋ 厳密検証スクリプト** | 修正後の答え合わせ用（`git checkout solution` で確認） |
+| `main` | **脆弱な構成のみ** | 構造要因の再現と、人またはAIエージェントによる多層修正の練習（解答なし） |
+| `solution`（現在） | **多層修正済み構成 ＋ 厳密検証スクリプト** | 修正後の答え合わせ用（`./scripts/verify_fixed.sh` で各層を検証） |
 
-## 構成図（`main` ブランチ）
+## 構成図（`solution` ブランチ）
 
 ```text
 [クライアント]
    │
    ▼
-[Nginx :20560] ──(既定ホスト)──────────▶ [portal :8000 (非root lab_web)] ──▶ [PostgreSQL]
-   │                                           ・/opt/portal/ops/setup_tenant.sh に
-   │                                             全テナント共通のマスター認証情報が平書きで置かれ、
-   │                                             Web 実行ユーザー(lab_web)からも読める（原因4 の構造）
-   │                                           ・接続ロール portal_web が検証用DB lab_staging の
-   │                                             本番ホスト名を読み出せる（原因3 の構造）
+[Nginx :20560] ──(portal_front)──▶ [portal :8000 (非root lab_web)] ──(portal_db: internal)──▶ [PostgreSQL]
+   │                                    ・構築スクリプト（setup_tenant.sh）を除去済み（層2）
+   │                                    ・portal_web から lab_staging・portal_inquiries SELECT を剥奪（層3）
+   │                                    ・問い合わせ受付を PII 本文なしで access_audit_logs へ記録（層4）
    │
-   └──(Host: <tenant>.tenants.lab.example.invalid)─▶ [tenant :8000] ──▶ [PostgreSQL]
-                                               ・1 つの共通マスター認証情報が alpha/bravo/charlie
-                                                 すべてのテナント管理画面に通る（原因4 の影響範囲）
-                                               ・ログインも問い合わせも access_audit_logs に残らない
-                                                 （送信の中身が記録に残らなかった、という記録の限界）
+   └──(tenant_front)──▶ [tenant :8000 (非root lab_tenant)] ──(tenant_db: internal)──▶ [PostgreSQL]
+                           ・共通マスター認証を廃止し、各テナント固有パスワードのみ受理（層1）
+                           ・管理者ログインの許可/拒否を認証情報なしで access_audit_logs へ記録（層4）
+                           ・portal とネットワークを分離し、コンテナ間の直接通信も遮断
 ```
 
 ## 公式発表の事実と教材用に創作した実装の境界
@@ -63,31 +60,33 @@
 - **コマンド**：`curl`、`bash`、`python3`
 - **ポート変更**：環境変数 `LAB_PORT`（既定 `20560`）で変更できます（`.env` ではなくシェル環境変数で Compose とスクリプトの双方に渡してください）。
 
-## 演習の手順
+## 演習の手順（`solution` ブランチ）
 
-### 1. 脆弱構成を起動して構造要因を再現する
+### 1. 多層修正済み構成を起動して検証する
+
+`./scripts/verify_fixed.sh` は `solution` ブランチ（`variant="hardened-solution"`）専用の検証スクリプトです。
 
 ```bash
 docker compose up -d --build
-./scripts/reproduce.sh
+./scripts/verify_fixed.sh
 ```
 
-### 2. 4つの観点を修正する
+### 2. 4つの修正観点（答え合わせの要点）
 
-1. **共通マスター廃止層（原因4）**：`tenant` アプリで、全テナント共通のマスター認証情報を廃止し、各テナントは自身の管理者パスワードだけで認証できるようにすること（他テナントの認証情報では入れない）。
-2. **秘密ファイル除去層（原因4 の露出面・最小権限）**：`portal` コンテナ上から、共通マスター認証情報を含む構築スクリプトを除去し、Web 実行ユーザーが参照できないようにすること。
-3. **DB最小権限層（原因3）**：`db/init.sql` で、ポータルの接続ロール `portal_web` から検証用DB `lab_staging`（本番ホスト名を含む）への参照権限を剥奪すること。検証用データに本番の値を使わない方針を併せて示すこと。
-4. **監査ログ記録層（記録の限界）**：管理者ログイン（成功・失敗の両方）と問い合わせ受付について、個人情報本文や認証情報を含めずに `access_audit_logs` へ記録すること。
+1. **共通マスター廃止層（原因4）**：`tenant` アプリで全テナント共通のマスター認証情報を廃止し、各テナント固有の管理者パスワードのみ定数時間比較で検証しています（他テナントの認証情報は拒否）。
+2. **秘密ファイル除去層（原因4 の露出面・最小権限）**：`portal` コンテナ上から構築スクリプト `/opt/portal/ops/setup_tenant.sh` を除去し、コンテナ内に共通マスター認証情報を残していません。
+3. **DB最小権限層（原因3）**：`db/init.sql` で `portal_web` から検証用DB `lab_staging` への接続・参照権限と `portal_inquiries` の不要な `SELECT` 権限を剥奪し、検証用データも検証専用ホスト名に差し替えています。
+4. **監査ログ記録層（記録の限界）**：管理者ログイン（成功・失敗の両方）と問い合わせ受付を、個人情報本文や認証情報を含めずに `access_audit_logs` へ記録しています。
 
-### 3. 停止・ブランチ切り替え・答え合わせ
+### 3. 停止・`main` ブランチへの切り替え
 
 `main` と `solution` は Compose プロジェクト名を分けているため、**ブランチを切り替える前に必ず現在のブランチ側で `docker compose down -v` を実行してポートとボリュームを解放してください**。
 
 ```bash
 docker compose down -v
-git checkout solution
+git checkout main
 docker compose up -d --build
-./scripts/verify_fixed.sh
+./scripts/reproduce.sh
 docker compose down -v
 ```
 

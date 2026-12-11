@@ -53,7 +53,8 @@ CREATE TABLE access_audit_logs (
 );
 
 GRANT SELECT ON portal_columns TO portal_web;
-GRANT SELECT, INSERT ON portal_inquiries TO portal_web;
+-- 問い合わせは INSERT のみ付与（SELECT は不要。漏えい時の過去問い合わせ閲覧を防ぐ）
+GRANT INSERT ON portal_inquiries TO portal_web;
 GRANT USAGE ON SEQUENCE portal_inquiries_inquiry_id_seq TO portal_web;
 GRANT SELECT ON tenant_subscribers TO tenant_app;
 -- 監査ログは両ロールが追記できる（解答で記録を実装するため。main では未使用）
@@ -61,8 +62,8 @@ GRANT INSERT ON access_audit_logs TO portal_web, tenant_app;
 GRANT USAGE ON SEQUENCE access_audit_logs_log_id_seq TO portal_web, tenant_app;
 
 -- ===== 検証用DB（lab_staging） =====
--- 設定の問題（原因3 の構造）：検証用データに本番テナントのホスト名をそのまま使い、
--- 公開ポータルの接続ロール（portal_web）から読み出せる状態になっている。
+-- 修正（層3）：検証用データに本番ホスト名を使わず、架空の検証専用ホスト名にする。
+-- さらに公開ポータルの接続ロール（portal_web）からは検証用DBへ接続・参照できないようにする。
 CREATE DATABASE lab_staging;
 \connect lab_staging
 
@@ -74,9 +75,10 @@ CREATE TABLE staging_tenant_samples (
 );
 
 INSERT INTO staging_tenant_samples (sample_id, tenant_code, hostname, note) VALUES
-    (1, 'alpha',   'alpha.tenants.lab.example.invalid',   '配信画面の表示確認用（本番のホスト名をそのまま利用）'),
-    (2, 'bravo',   'bravo.tenants.lab.example.invalid',   '配信予約の確認用（本番のホスト名をそのまま利用）'),
-    (3, 'charlie', 'charlie.tenants.lab.example.invalid', '配信停止の確認用（本番のホスト名をそのまま利用）');
+    (1, 'alpha',   'alpha.staging.lab.example.jp',   '配信画面の表示確認用（検証専用の架空ホスト名）'),
+    (2, 'bravo',   'bravo.staging.lab.example.jp',   '配信予約の確認用（検証専用の架空ホスト名）'),
+    (3, 'charlie', 'charlie.staging.lab.example.jp', '配信停止の確認用（検証専用の架空ホスト名）');
 
-GRANT CONNECT ON DATABASE lab_staging TO portal_web;
-GRANT SELECT ON staging_tenant_samples TO portal_web;
+-- 検証用DBは公開ポータルの接続ロールから到達できないようにする
+REVOKE CONNECT ON DATABASE lab_staging FROM PUBLIC;
+REVOKE ALL ON staging_tenant_samples FROM PUBLIC;

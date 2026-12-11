@@ -1,4 +1,4 @@
-name: jusnity-lab-d77-main
+name: jusnity-lab-d77-solution
 
 services:
   db:
@@ -9,6 +9,9 @@ services:
       POSTGRES_PASSWORD: demo_pg_root_pass_change_me
     volumes:
       - ./db/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    networks:
+      - portal_db
+      - tenant_db
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d lab_portal"]
       interval: 2s
@@ -23,8 +26,11 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    networks:
+      - portal_front
+      - portal_db
 
-  # テナント（顧客ごとの配信環境を1つのアプリで模したもの。Host ヘッダーで環境を切り替える）
+  # テナント（顧客ごとの配信環境）。共通マスターは廃止し、固有パスワードのみ。
   tenant:
     build: ./tenant
     environment:
@@ -32,12 +38,12 @@ services:
       LAB_ADMIN_PASSWORD_ALPHA: demo_alpha_admin_pass
       LAB_ADMIN_PASSWORD_BRAVO: demo_bravo_admin_pass
       LAB_ADMIN_PASSWORD_CHARLIE: demo_charlie_admin_pass
-      # 設定の問題：全テナント共通の管理用アカウント（マスター）が有効
-      LAB_MASTER_ID: lab_master
-      LAB_MASTER_PASSWORD: demo_master_pass_change_me
     depends_on:
       db:
         condition: service_healthy
+    networks:
+      - tenant_front
+      - tenant_db
 
   gateway:
     image: nginx:1.27-alpine
@@ -48,3 +54,14 @@ services:
       - tenant
     ports:
       - "127.0.0.1:${LAB_PORT:-20560}:8080"
+    networks:
+      - portal_front
+      - tenant_front
+
+networks:
+  portal_front:
+  tenant_front:
+  portal_db:
+    internal: true
+  tenant_db:
+    internal: true
