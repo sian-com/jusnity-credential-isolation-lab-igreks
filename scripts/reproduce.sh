@@ -4,7 +4,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 PORT="${LAB_PORT:-20560}"
 BASE_URL="http://127.0.0.1:${PORT}"
-PROJ="${COMPOSE_PROJECT_NAME:-jusnity-lab-d77-main}"
 
 MASTER_LOGIN='{"username":"lab_master","password":"demo_master_pass_change_me"}'
 
